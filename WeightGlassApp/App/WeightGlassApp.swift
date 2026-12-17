@@ -8,7 +8,8 @@ struct WeightGlassApp: App {
     private let sharedModelContainer: ModelContainer = {
         let schema = Schema([
             StoredBodyEntry.self,
-            StoredGoalPlan.self
+            StoredGoalPlan.self,
+            StoredCustomTag.self
         ])
         let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
         do {

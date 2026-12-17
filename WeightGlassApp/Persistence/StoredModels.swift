@@ -56,7 +56,7 @@ public final class StoredBodyEntry {
             chestCm: domain.measurements?.chestCm,
             armCm: domain.measurements?.armCm,
             thighCm: domain.measurements?.thighCm,
-            tagRawValues: domain.tags.map(\.rawValue),
+            tagRawValues: domain.tagNames,
             note: domain.note,
             healthKitUUID: domain.healthKitUUID
         )
@@ -71,7 +71,7 @@ public final class StoredBodyEntry {
         chestCm = domain.measurements?.chestCm
         armCm = domain.measurements?.armCm
         thighCm = domain.measurements?.thighCm
-        tagRawValues = domain.tags.map(\.rawValue)
+        tagRawValues = domain.tagNames
         note = domain.note
         healthKitUUID = domain.healthKitUUID
     }
@@ -84,13 +84,17 @@ public final class StoredBodyEntry {
             armCm: armCm,
             thighCm: thighCm
         )
+        // 兼容旧版枚举 rawValue 与新版直接存储的中文/自定义标签名称
+        let resolvedTagNames = tagRawValues.map { raw in
+            ContextTag(rawValue: raw)?.localizedTitle ?? raw
+        }
         return BodyEntry(
             id: entryID,
             recordedAt: recordedAt,
             weightKg: weightKg,
             bodyFatPercent: bodyFatPercent,
             measurements: measurements.isEmpty ? nil : measurements,
-            tags: tagRawValues.compactMap(ContextTag.init(rawValue:)),
+            tagNames: resolvedTagNames,
             note: note,
             healthKitUUID: healthKitUUID
         )
@@ -142,5 +146,39 @@ public final class StoredGoalPlan {
             targetBodyFatPercent: targetBodyFatPercent,
             heightCm: heightCm
         )
+    }
+}
+
+/// 用户自定义标签持久化模型
+@Model
+public final class StoredCustomTag {
+    @Attribute(.unique) public var name: String
+    public var systemImage: String
+    public var createdAt: Date
+
+    public init(name: String, systemImage: String = "tag.fill", createdAt: Date = Date()) {
+        self.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.systemImage = systemImage
+        self.createdAt = createdAt
+    }
+
+    public func toDefinition() -> TagDefinition {
+        TagDefinition(id: name, title: name, systemImage: systemImage, isCustom: true)
+    }
+}
+
+/// 合并内置预设标签与自定义标签列表
+public enum TagCatalog {
+    public static func allTags(customTags: [StoredCustomTag]) -> [TagDefinition] {
+        var result = TagDefinition.builtInPresets
+        var existingTitles = Set(result.map(\.title))
+        for custom in customTags {
+            let def = custom.toDefinition()
+            if !def.title.isEmpty, !existingTitles.contains(def.title) {
+                result.append(def)
+                existingTitles.insert(def.title)
+            }
+        }
+        return result
     }
 }

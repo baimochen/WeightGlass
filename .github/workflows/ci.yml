@@ -22,7 +22,8 @@ jobs:
         run: swift --version
 
       - name: Run WeightCore Tests
-        run: swift test --package-path Packages/WeightCore
+        working-directory: Packages/WeightCore
+        run: swift test
 
   ios-build-and-ipa:
     name: iOS 26 Build & Unsigned IPA

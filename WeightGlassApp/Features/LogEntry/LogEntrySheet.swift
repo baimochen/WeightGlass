@@ -2,11 +2,13 @@ import SwiftData
 import SwiftUI
 import WeightCore
 
-/// 零摩擦记重弹窗：支持 kg / 斤 一键切换、体脂率、5 项围度与情境标签
+/// 零摩擦记重弹窗：采用设置中的体重单位，支持体脂率、5 项围度、内置与自定义标签
 struct LogEntrySheet: View {
     @Environment(AppPreferences.self) private var preferences
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
+
+    @Query(sort: \StoredCustomTag.createdAt, order: .forward) private var customTags: [StoredCustomTag]
 
     let existingEntry: StoredBodyEntry?
     let suggestedWeightKg: Double
@@ -18,35 +20,20 @@ struct LogEntrySheet: View {
     @State private var chestText: String = ""
     @State private var armText: String = ""
     @State private var thighText: String = ""
-    @State private var selectedTags: Set<ContextTag> = []
+    @State private var selectedTagNames: Set<String> = []
     @State private var recordedAt: Date = Date()
     @State private var note: String = ""
     @State private var showMeasurements: Bool = false
+    @State private var showingNewTagSheet: Bool = false
 
     private var activeUnit: WeightUnit { preferences.weightUnit }
     private var lengthUnit: LengthUnit { preferences.lengthUnit }
+    private var availableTags: [TagDefinition] { TagCatalog.allTags(customTags: customTags) }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    HStack {
-                        Text("当前单位")
-                        Spacer()
-                        Picker("单位", selection: Binding(
-                            get: { preferences.weightUnit },
-                            set: { newUnit in
-                                convertCurrentInput(to: newUnit)
-                            }
-                        )) {
-                            Text("kg").tag(WeightUnit.kilograms)
-                            Text("斤").tag(WeightUnit.jin)
-                            Text("lb").tag(WeightUnit.pounds)
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(width: 190)
-                    }
-
                     HStack(spacing: 12) {
                         Button {
                             nudgeWeight(by: -activeUnit.stepIncrement)
@@ -79,7 +66,7 @@ struct LogEntrySheet: View {
 
                     DatePicker("记录时间", selection: $recordedAt)
                 } header: {
-                    Text("体重")
+                    Text("体重（\(activeUnit.symbol)，可在设置中切换单位）")
                 }
 
                 Section("体脂与身体围度（可选）") {
@@ -102,18 +89,18 @@ struct LogEntrySheet: View {
                     }
                 }
 
-                Section("情境标签") {
+                Section("情境与自定义标签") {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 105), spacing: 8)], spacing: 8) {
-                        ForEach(ContextTag.allCases) { tag in
-                            let isSelected = selectedTags.contains(tag)
+                        ForEach(availableTags) { tag in
+                            let isSelected = selectedTagNames.contains(tag.title)
                             Button {
                                 if isSelected {
-                                    selectedTags.remove(tag)
+                                    selectedTagNames.remove(tag.title)
                                 } else {
-                                    selectedTags.insert(tag)
+                                    selectedTagNames.insert(tag.title)
                                 }
                             } label: {
-                                Label(tag.localizedTitle, systemImage: tag.systemImage)
+                                Label(tag.title, systemImage: tag.systemImage)
                                     .font(.caption.weight(.medium))
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 8)
@@ -126,6 +113,19 @@ struct LogEntrySheet: View {
                             }
                             .buttonStyle(.plain)
                         }
+
+                        Button {
+                            showingNewTagSheet = true
+                        } label: {
+                            Label("自定义标签", systemImage: "plus")
+                                .font(.caption.weight(.medium))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 8)
+                                .padding(.horizontal, 6)
+                                .background(Color(.tertiarySystemFill), in: .capsule)
+                                .foregroundStyle(.teal)
+                        }
+                        .buttonStyle(.plain)
                     }
                     .padding(.vertical, 4)
                 }
@@ -150,6 +150,14 @@ struct LogEntrySheet: View {
                     .tint(.teal)
                     .disabled(parsedWeightKg == nil)
                 }
+            }
+            .sheet(isPresented: $showingNewTagSheet) {
+                CustomTagEditorSheet(
+                    existingTagTitles: Set(availableTags.map(\.title)),
+                    onCreated: { newTitle in
+                        selectedTagNames.insert(newTitle)
+                    }
+                )
             }
             .onAppear(perform: populateInitialValues)
         }
@@ -179,10 +187,11 @@ struct LogEntrySheet: View {
         weightText = activeUnit.format(initialKg, includeUnit: false)
 
         if let existingEntry {
-            recordedAt = existingEntry.recordedAt
-            note = existingEntry.note
-            selectedTags = Set(existingEntry.tagRawValues.compactMap(ContextTag.init(rawValue:)))
-            if let fat = existingEntry.bodyFatPercent {
+            let domain = existingEntry.toDomain()
+            recordedAt = domain.recordedAt
+            note = domain.note
+            selectedTagNames = Set(domain.tagNames)
+            if let fat = domain.bodyFatPercent {
                 bodyFatText = String(format: "%.1f", fat)
             }
             waistText = existingEntry.waistCm.map { lengthUnit.format($0, includeUnit: false) } ?? ""
@@ -192,12 +201,6 @@ struct LogEntrySheet: View {
             thighText = existingEntry.thighCm.map { lengthUnit.format($0, includeUnit: false) } ?? ""
             showMeasurements = existingEntry.waistCm != nil || existingEntry.hipCm != nil || existingEntry.chestCm != nil || existingEntry.armCm != nil || existingEntry.thighCm != nil
         }
-    }
-
-    private func convertCurrentInput(to newUnit: WeightUnit) {
-        let currentKg = parsedWeightKg ?? suggestedWeightKg
-        preferences.weightUnit = newUnit
-        weightText = newUnit.format(currentKg, includeUnit: false)
     }
 
     private func nudgeWeight(by deltaDisplay: Double) {
@@ -224,13 +227,18 @@ struct LogEntrySheet: View {
             thighCm: parseOptionalLengthCm(thighText)
         )
 
+        let orderedTags = availableTags
+            .map(\.title)
+            .filter { selectedTagNames.contains($0) }
+        let extraTags = selectedTagNames.filter { !orderedTags.contains($0) }
+
         let domainEntry = BodyEntry(
             id: existingEntry?.entryID ?? UUID(),
             recordedAt: recordedAt,
             weightKg: weightKg,
             bodyFatPercent: bodyFat,
             measurements: measurements.isEmpty ? nil : measurements,
-            tags: Array(selectedTags),
+            tagNames: orderedTags + extraTags,
             note: note.trimmingCharacters(in: .whitespacesAndNewlines),
             healthKitUUID: existingEntry?.healthKitUUID
         )

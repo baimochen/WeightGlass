@@ -1,6 +1,5 @@
 import SwiftData
 import SwiftUI
-import UniformTypeIdentifiers
 import WeightCore
 
 struct SettingsView: View {
@@ -9,6 +8,7 @@ struct SettingsView: View {
 
     let entries: [BodyEntry]
     let goal: StoredGoalPlan?
+    let customTags: [StoredCustomTag]
 
     @State private var startWeightText = ""
     @State private var targetWeightText = ""
@@ -16,28 +16,16 @@ struct SettingsView: View {
     @State private var targetBodyFatText = ""
     @State private var heightCmText = ""
     @State private var syncStatusMessage: String?
+    @State private var showingNewTagSheet = false
 
     private var unit: WeightUnit { preferences.weightUnit }
+    private var availableTags: [TagDefinition] { TagCatalog.allTags(customTags: customTags) }
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("目标与里程碑") {
-                    numberRow("起始体重 (\(unit.symbol))", text: $startWeightText)
-                    numberRow("目标体重 (\(unit.symbol))", text: $targetWeightText)
-                    numberRow("阶段里程碑步长 (\(unit.symbol))", text: $milestoneStepText)
-                    numberRow("目标体脂率 (%)", text: $targetBodyFatText)
-                    numberRow("身高 (cm，用于计算 BMI)", text: $heightCmText)
-
-                    Button("保存目标设置") {
-                        saveGoal()
-                    }
-                    .buttonStyle(.glassProminent)
-                    .tint(.teal)
-                }
-
                 Section("单位与趋势算法") {
-                    Picker("默认体重单位", selection: Binding(
+                    Picker("体重单位（kg / 斤）", selection: Binding(
                         get: { preferences.weightUnit },
                         set: { newUnit in
                             preferences.weightUnit = newUnit
@@ -65,6 +53,39 @@ struct SettingsView: View {
                             Text(algo.title).tag(algo)
                         }
                     }
+                }
+
+                Section("自定义标签管理") {
+                    if customTags.isEmpty {
+                        Text("暂无自定义标签，可点击下方按钮添加并在趋势图按标签筛选对比。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(customTags) { tag in
+                            Label(tag.name, systemImage: tag.systemImage)
+                        }
+                        .onDelete(perform: deleteCustomTags)
+                    }
+
+                    Button {
+                        showingNewTagSheet = true
+                    } label: {
+                        Label("新建自定义标签", systemImage: "plus.circle")
+                    }
+                }
+
+                Section("目标与里程碑") {
+                    numberRow("起始体重 (\(unit.symbol))", text: $startWeightText)
+                    numberRow("目标体重 (\(unit.symbol))", text: $targetWeightText)
+                    numberRow("阶段里程碑步长 (\(unit.symbol))", text: $milestoneStepText)
+                    numberRow("目标体脂率 (%)", text: $targetBodyFatText)
+                    numberRow("身高 (cm，用于计算 BMI)", text: $heightCmText)
+
+                    Button("保存目标设置") {
+                        saveGoal()
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(.teal)
                 }
 
                 Section("Apple Health 与提醒") {
@@ -108,13 +129,16 @@ struct SettingsView: View {
                     }
 
                     if entries.isEmpty {
-                        Button("生成 14 天演示数据（便于预览趋势图）") {
+                        Button("生成 14 天演示数据（含多标签曲线示例）") {
                             seedSampleEntries()
                         }
                     }
                 }
             }
             .navigationTitle("目标与设置")
+            .sheet(isPresented: $showingNewTagSheet) {
+                CustomTagEditorSheet(existingTagTitles: Set(availableTags.map(\.title)))
+            }
             .onAppear(perform: loadGoalInputs)
         }
     }
@@ -128,6 +152,13 @@ struct SettingsView: View {
                 .multilineTextAlignment(.trailing)
                 .frame(width: 110)
         }
+    }
+
+    private func deleteCustomTags(at offsets: IndexSet) {
+        for index in offsets {
+            modelContext.delete(customTags[index])
+        }
+        try? modelContext.save()
     }
 
     private func loadGoalInputs() {
@@ -192,15 +223,25 @@ struct SettingsView: View {
         let now = Date()
         for (idx, weight) in baseWeights.enumerated() {
             let daysAgo = -(baseWeights.count - 1 - idx)
-            let date = Calendar.current.date(byAdding: .day, value: daysAgo, to: now) ?? now
-            let entry = StoredBodyEntry(
-                recordedAt: date,
+            let morningDate = Calendar.current.date(byAdding: .day, value: daysAgo, to: now) ?? now
+            let morningEntry = StoredBodyEntry(
+                recordedAt: morningDate,
                 weightKg: weight,
                 bodyFatPercent: idx % 3 == 0 ? 21.2 - Double(idx) * 0.08 : nil,
                 waistCm: idx % 7 == 0 ? 78.0 - Double(idx) * 0.1 : nil,
-                tagRawValues: idx == 6 ? [ContextTag.afterMeal.rawValue] : [ContextTag.morningFasting.rawValue]
+                tagRawValues: idx % 2 == 0 ? [ContextTag.morningFasting.localizedTitle, ContextTag.workout.localizedTitle] : [ContextTag.morningFasting.localizedTitle]
             )
-            modelContext.insert(entry)
+            modelContext.insert(morningEntry)
+
+            if idx % 2 == 0 {
+                let nightDate = morningDate.addingTimeInterval(36_000)
+                let nightEntry = StoredBodyEntry(
+                    recordedAt: nightDate,
+                    weightKg: weight + 0.9,
+                    tagRawValues: [ContextTag.beforeBed.localizedTitle]
+                )
+                modelContext.insert(nightEntry)
+            }
         }
         if goal == nil {
             modelContext.insert(StoredGoalPlan(startWeightKg: 68.4, targetWeightKg: 62.0, milestoneStepKg: 2.0, heightCm: 172))

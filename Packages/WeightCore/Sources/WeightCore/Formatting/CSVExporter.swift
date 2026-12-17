@@ -21,7 +21,7 @@ public enum CSVExporter {
             let chest = entry.measurements?.chestCm.map { String(format: "%.1f", $0) } ?? ""
             let arm = entry.measurements?.armCm.map { String(format: "%.1f", $0) } ?? ""
             let thigh = entry.measurements?.thighCm.map { String(format: "%.1f", $0) } ?? ""
-            let tags = escapeCSV(entry.tags.map(\.localizedTitle).joined(separator: "|"))
+            let tags = escapeCSV(entry.tagNames.joined(separator: "|"))
             let note = escapeCSV(entry.note)
 
             lines.append("\(timestamp),\(displayWeight),\(weightKg),\(bodyFat),\(waist),\(hip),\(chest),\(arm),\(thigh),\(tags),\(note)")

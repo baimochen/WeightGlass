@@ -1,6 +1,6 @@
 import Foundation
 
-/// 体重记录情境标签，用于解释短期水分与饮食波动
+/// 内置体重情境标签（预设）
 public enum ContextTag: String, Codable, CaseIterable, Sendable, Identifiable, Hashable {
     case morningFasting
     case beforeBed
@@ -38,6 +38,40 @@ public enum ContextTag: String, Codable, CaseIterable, Sendable, Identifiable, H
         case .travel: "airplane"
         }
     }
+}
+
+/// 统一标签定义（兼容内置预设标签与用户自定义标签）
+public struct TagDefinition: Codable, Equatable, Hashable, Sendable, Identifiable {
+    public let id: String
+    public var title: String
+    public var systemImage: String
+    public var isCustom: Bool
+
+    public init(id: String? = nil, title: String, systemImage: String = "tag.fill", isCustom: Bool = true) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.id = id ?? trimmed
+        self.title = trimmed
+        self.systemImage = systemImage
+        self.isCustom = isCustom
+    }
+
+    public static let builtInPresets: [TagDefinition] = ContextTag.allCases.map {
+        TagDefinition(id: $0.rawValue, title: $0.localizedTitle, systemImage: $0.systemImage, isCustom: false)
+    }
+
+    /// 供用户创建自定义标签时可选的图标列表
+    public static let customSymbolOptions: [String] = [
+        "tag.fill",
+        "flame.fill",
+        "leaf.fill",
+        "cup.and.saucer.fill",
+        "drop.fill",
+        "figure.strengthtraining.traditional",
+        "bed.double.fill",
+        "sparkles",
+        "heart.fill",
+        "pills.fill"
+    ]
 }
 
 /// 身体围度记录（统一以厘米 cm 存储）
@@ -89,7 +123,8 @@ public struct BodyEntry: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var weightKg: Double
     public var bodyFatPercent: Double?
     public var measurements: BodyMeasurements?
-    public var tags: [ContextTag]
+    /// 标签名称列表（支持内置标签标题与用户自定义标签）
+    public var tagNames: [String]
     public var note: String
     public var healthKitUUID: UUID?
 
@@ -100,6 +135,7 @@ public struct BodyEntry: Codable, Equatable, Hashable, Sendable, Identifiable {
         bodyFatPercent: Double? = nil,
         measurements: BodyMeasurements? = nil,
         tags: [ContextTag] = [],
+        tagNames: [String] = [],
         note: String = "",
         healthKitUUID: UUID? = nil
     ) {
@@ -108,7 +144,15 @@ public struct BodyEntry: Codable, Equatable, Hashable, Sendable, Identifiable {
         self.weightKg = weightKg
         self.bodyFatPercent = bodyFatPercent
         self.measurements = measurements
-        self.tags = tags
+
+        var merged: [String] = []
+        for candidate in tags.map(\.localizedTitle) + tagNames {
+            let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, !merged.contains(trimmed) {
+                merged.append(trimmed)
+            }
+        }
+        self.tagNames = merged
         self.note = note
         self.healthKitUUID = healthKitUUID
     }

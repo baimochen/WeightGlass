@@ -8,13 +8,14 @@
 
 ### 1. 原生 iOS 26 液态玻璃设计（Liquid Glass HIG）
 - **控制层与内容层分离**：主界面图表（Swift Charts）、趋势 Hero 卡片与历史记录列表保持纯净高对比度阅读体验，严守不「玻璃叠玻璃」原则。
-- **动态悬浮导航**：原生 `TabView` 搭配 `.tabBarMinimizeBehavior(.onScrollDown)`，下滑浏览时自动收起底部悬浮标签栏；`.tabViewBottomAccessory` 提供常驻 **一键记一笔 + `kg` / `斤` 快捷切换** 液态玻璃胶囊。
+- **动态悬浮导航**：原生 `TabView` 搭配 `.tabBarMinimizeBehavior(.onScrollDown)`，下滑浏览时自动收起底部悬浮标签栏，右上角提供干净的液态玻璃 `+` 入口。
 - **流体融合形变**：时间范围切换（`7天` / `30天` / `90天` / `全部`）使用 `GlassEffectContainer` 与 `.glassEffectID(_:in:)` 实现丝滑过渡。
-- **桌面小组件适配**：`WeightGlassWidget` 原生支持 iOS 26 主屏幕「透明（Clear）」与「色调（Tinted）」渲染模式（`.containerBackground(for: .widget)`、`.widgetAccentable()`、`.widgetAccentedRenderingMode(.accentedDesaturated)`）。
+- **桌面小组件与液态玻璃图标**：内置 1024×1024 液态玻璃质感应用图标；`WeightGlassWidget` 原生支持 iOS 26 主屏幕「透明（Clear）」与「色调（Tinted）」渲染模式（`.containerBackground(for: .widget)`、`.widgetAccentable()`、`.widgetAccentedRenderingMode(.accentedDesaturated)`）。
 
 ### 2. 中文用户友好与全维度体征记录
-- **双单位无损一键切换**：内部全部以国际标准 `kg` 与 `cm` 存储，随时一键在 **`kg`（千克）**、**`斤`（市斤 500g）** 与 **`lb`（磅）** 之间无损切换。
-- **体征全维度覆盖**：支持体重、**体脂率（`%`）**、**身体围度（腰围 / 臀围 / 胸围 / 臂围 / 大腿围）**、BMI 自动计算、8 种情境标签（晨起空腹、睡前、餐后/聚餐、运动后、水肿/高盐、生理期、肌肉酸痛、出差/作息变）与自由备注。
+- **单位设置在「目标与设置」中集中管理**：内部全部以国际标准 `kg` 与 `cm` 存储，可在设置页无损切换 **`kg`（千克）**、**`斤`（市斤 500g）** 与 **`lb`（磅）**。
+- **自定义标签与按标签对比曲线**：除 8 种内置情境标签外，支持在记重或设置页自定义标签名称与图标；首页趋势图支持**单选查看某标签独立变化曲线**，或**多选叠加对比不同标签的走势**。
+- **体征全维度覆盖**：支持体重、**体脂率（`%`）**、**身体围度（腰围 / 臀围 / 胸围 / 臂围 / 大腿围）**、BMI 自动计算与自由备注。
 - **温和波动解读**：结合 7 日趋势与单日变化自动生成非评判性中文反馈（例如“今日秤重 +0.4 kg，但 7 日平滑趋势仍下降 0.3 kg，多为短期水分或饮食波动”）。
 
 ### 3. 平滑趋势算法与生态集成

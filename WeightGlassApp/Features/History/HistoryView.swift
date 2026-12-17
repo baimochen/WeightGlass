@@ -16,10 +16,7 @@ struct HistoryView: View {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return storedEntries }
         return storedEntries.filter { entry in
-            let tagsText = entry.tagRawValues
-                .compactMap(ContextTag.init(rawValue:))
-                .map(\.localizedTitle)
-                .joined(separator: " ")
+            let tagsText = entry.toDomain().tagNames.joined(separator: " ")
             return entry.note.localizedCaseInsensitiveContains(query) ||
                 tagsText.localizedCaseInsensitiveContains(query)
         }
@@ -32,7 +29,7 @@ struct HistoryView: View {
                     ContentUnavailableView(
                         storedEntries.isEmpty ? "暂无记录" : "未找到匹配记录",
                         systemImage: "scalemass",
-                        description: Text(storedEntries.isEmpty ? "点击右下角或右上角按钮记下第一笔体重。" : "尝试更换备注或标签关键词。")
+                        description: Text(storedEntries.isEmpty ? "点击右上角 + 记下第一笔体重。" : "尝试更换备注或标签关键词。")
                     )
                 } else {
                     List {
@@ -50,7 +47,7 @@ struct HistoryView: View {
                 }
             }
             .navigationTitle("历史记录")
-            .searchable(text: $searchText, prompt: "搜索备注或情境标签")
+            .searchable(text: $searchText, prompt: "搜索备注或标签")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button(action: onQuickLog) {
@@ -98,10 +95,10 @@ struct HistoryView: View {
                     .foregroundStyle(.secondary)
             }
 
-            if !domain.tags.isEmpty || !domain.note.isEmpty {
+            if !domain.tagNames.isEmpty || !domain.note.isEmpty {
                 HStack(spacing: 6) {
-                    ForEach(domain.tags) { tag in
-                        Text(tag.localizedTitle)
+                    ForEach(domain.tagNames, id: \.self) { tagName in
+                        Text(tagName)
                             .font(.caption2)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 3)

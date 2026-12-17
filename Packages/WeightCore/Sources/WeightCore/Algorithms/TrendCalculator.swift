@@ -68,6 +68,18 @@ public enum TimeRangeFilter: String, Codable, CaseIterable, Sendable, Identifiab
     }
 }
 
+/// 按标签拆分的平滑趋势序列（用于多标签对比曲线）
+public struct TaggedTrendSeries: Equatable, Hashable, Sendable, Identifiable {
+    public var id: String { tagName }
+    public let tagName: String
+    public let points: [TrendPoint]
+
+    public init(tagName: String, points: [TrendPoint]) {
+        self.tagName = tagName
+        self.points = points
+    }
+}
+
 /// 移动平均趋势计算器（纯值类型、无副作用）
 public enum TrendCalculator {
     /// 基于历史记录按时间升序计算趋势序列
@@ -100,6 +112,23 @@ public enum TrendCalculator {
             return points
         }
         return points.filter { $0.date >= cutoff }
+    }
+
+    /// 按选定标签列表分别计算独立平滑趋势曲线，支持多标签变化对比
+    public static func calculateByTags(
+        entries: [BodyEntry],
+        tagNames: [String],
+        algorithm: TrendAlgorithm = .default,
+        range: TimeRangeFilter = .allTime,
+        relativeTo now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> [TaggedTrendSeries] {
+        tagNames.map { tagName in
+            let matchingEntries = entries.filter { $0.tagNames.contains(tagName) }
+            let fullSeries = calculate(entries: matchingEntries, algorithm: algorithm, calendar: calendar)
+            let filtered = filter(points: fullSeries, range: range, relativeTo: now, calendar: calendar)
+            return TaggedTrendSeries(tagName: tagName, points: filtered)
+        }
     }
 
     private static func computeEMA(sorted: [BodyEntry], alpha: Double) -> [TrendPoint] {

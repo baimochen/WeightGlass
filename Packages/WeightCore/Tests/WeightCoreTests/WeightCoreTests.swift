@@ -87,6 +87,34 @@ struct WeightCoreTests {
         }
     }
 
+    @Test("按自定义与内置标签拆分计算独立变化曲线")
+    func taggedTrendSeriesCalculation() {
+        let entries = [
+            BodyEntry(recordedAt: makeDate(daysFromStart: 0), weightKg: 66.0, tags: [.morningFasting], tagNames: ["生酮日"]),
+            BodyEntry(recordedAt: makeDate(daysFromStart: 0).addingTimeInterval(36000), weightKg: 67.2, tags: [.beforeBed]),
+            BodyEntry(recordedAt: makeDate(daysFromStart: 1), weightKg: 65.6, tags: [.morningFasting], tagNames: ["生酮日"]),
+            BodyEntry(recordedAt: makeDate(daysFromStart: 1).addingTimeInterval(36000), weightKg: 66.8, tags: [.beforeBed]),
+            BodyEntry(recordedAt: makeDate(daysFromStart: 2), weightKg: 65.3, tags: [.morningFasting])
+        ]
+
+        let series = TrendCalculator.calculateByTags(
+            entries: entries,
+            tagNames: ["晨起空腹", "睡前", "生酮日"],
+            algorithm: .exponential(alpha: 0.2),
+            range: .allTime
+        )
+
+        #expect(series.count == 3)
+        #expect(series[0].tagName == "晨起空腹")
+        #expect(series[0].points.count == 3)
+        #expect(series[1].tagName == "睡前")
+        #expect(series[1].points.count == 2)
+        #expect(series[2].tagName == "生酮日")
+        #expect(series[2].points.count == 2)
+        // 晨起曲线不受睡前高体重污染
+        #expect(series[0].points.last!.trendWeightKg < series[1].points.last!.trendWeightKg)
+    }
+
     @Test("围度与体脂率数据导出 CSV 包含完整字段")
     func csvExportIncludesBodyFatAndMeasurements() {
         let entry = BodyEntry(
@@ -95,6 +123,7 @@ struct WeightCoreTests {
             bodyFatPercent: 18.4,
             measurements: BodyMeasurements(waistCm: 74.0, hipCm: 92.5),
             tags: [.morningFasting, .workout],
+            tagNames: ["生酮日"],
             note: "状态不错, 保持"
         )
 
@@ -103,6 +132,7 @@ struct WeightCoreTests {
         #expect(csv.contains("129.00"))
         #expect(csv.contains("18.4"))
         #expect(csv.contains("74.0"))
+        #expect(csv.contains("生酮日"))
         #expect(csv.contains("\"状态不错, 保持\""))
     }
 }
