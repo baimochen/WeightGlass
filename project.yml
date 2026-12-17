@@ -1,0 +1,59 @@
+name: WeightGlass
+options:
+  bundleIdPrefix: com.baimochen
+  deploymentTarget:
+    iOS: "26.0"
+  developmentLanguage: zh-Hans
+  xcodeVersion: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "26.0"
+    INFOPLIST_KEY_CFBundleDevelopmentRegion: zh-Hans
+    INFOPLIST_KEY_CFBundleDisplayName: 轻玻璃体重
+    TARGETED_DEVICE_FAMILY: "1"
+
+packages:
+  WeightCore:
+    path: Packages/WeightCore
+
+targets:
+  WeightGlassApp:
+    type: application
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: WeightGlassApp
+    dependencies:
+      - package: WeightCore
+      - target: WeightGlassWidget
+        embed: true
+    entitlements:
+      path: WeightGlassApp/WeightGlassApp.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.baimochen.weightglass
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait"
+        INFOPLIST_KEY_NSHealthShareUsageDescription: "用于读取 Apple 健康中的体重记录并生成平滑趋势。"
+        INFOPLIST_KEY_NSHealthUpdateUsageDescription: "用于将你记录的体重、体脂率与腰围同步至 Apple 健康。"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+
+  WeightGlassWidget:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "26.0"
+    sources:
+      - path: WeightGlassWidget
+    dependencies:
+      - package: WeightCore
+    entitlements:
+      path: WeightGlassWidget/WeightGlassWidget.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.baimochen.weightglass.widget
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: WeightGlassWidget/Info.plist
+        CFBundleDisplayName: 体重趋势小组件

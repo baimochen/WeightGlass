@@ -1,0 +1,58 @@
+name: iOS CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  weightcore-tests:
+    name: WeightCore Swift Tests
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Swift Version
+        run: swift --version
+
+      - name: Run WeightCore Tests
+        run: swift test --package-path Packages/WeightCore
+
+  ios-build:
+    name: iOS 26 App & Widget Build
+    runs-on: macos-26
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify Xcode 26
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode Project
+        run: xcodegen generate
+
+      - name: Resolve Swift Packages
+        run: xcodebuild -resolvePackageDependencies -project WeightGlass.xcodeproj -scheme WeightGlassApp
+
+      - name: Build WeightGlassApp (iOS 26 Simulator)
+        run: |
+          SIM_DESTINATION=$(xcrun simctl list devices available | grep -E "iPhone (17|16)" | head -n 1 | sed -E 's/.*\(([A-F0-9-]+)\).*/platform=iOS Simulator,id=\1/')
+          if [ -z "$SIM_DESTINATION" ]; then
+            SIM_DESTINATION="generic/platform=iOS Simulator"
+          fi
+          echo "Using destination: $SIM_DESTINATION"
+          xcodebuild build \
+            -project WeightGlass.xcodeproj \
+            -scheme WeightGlassApp \
+            -destination "$SIM_DESTINATION" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
