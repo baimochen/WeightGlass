@@ -1,4 +1,4 @@
-name: iOS CI
+name: iOS CI & IPA Release
 
 on:
   push:
@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   weightcore-tests:
@@ -21,8 +24,9 @@ jobs:
       - name: Run WeightCore Tests
         run: swift test --package-path Packages/WeightCore
 
-  ios-build:
-    name: iOS 26 App & Widget Build
+  ios-build-and-ipa:
+    name: iOS 26 Build & Unsigned IPA
+    needs: weightcore-tests
     runs-on: macos-26
     steps:
       - name: Checkout
@@ -56,3 +60,46 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: Build Release App & Package Unsigned IPA
+        if: github.event_name != 'pull_request'
+        run: |
+          xcodebuild build \
+            -project WeightGlass.xcodeproj \
+            -scheme WeightGlassApp \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+          mkdir -p build/ipa/Payload
+          cp -R build/DerivedData/Build/Products/Release-iphoneos/WeightGlassApp.app build/ipa/Payload/
+          cd build/ipa
+          zip -qry ../../WeightGlass-iOS26-unsigned.ipa Payload
+          ls -lh ../../WeightGlass-iOS26-unsigned.ipa
+
+      - name: Upload IPA Artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: WeightGlass-iOS26-unsigned-ipa
+          path: WeightGlass-iOS26-unsigned.ipa
+
+      - name: Publish Direct IPA to Latest Release
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="latest"
+          NOTES="自动构建产物（未签名 IPA，适用于 iOS 26.0+，需使用 SideStore / AltStore / TrollStore / Xcode 自签安装）。提交：${{ github.sha }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" WeightGlass-iOS26-unsigned.ipa --clobber
+            gh release edit "$TAG" --notes "$NOTES"
+          else
+            gh release create "$TAG" WeightGlass-iOS26-unsigned.ipa \
+              --title "WeightGlass iOS 26 (Latest Build)" \
+              --notes "$NOTES" \
+              --prerelease
+          fi
