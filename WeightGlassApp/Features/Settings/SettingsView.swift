@@ -3,6 +3,51 @@ import SwiftUI
 import WeightCore
 
 struct SettingsView: View {
+    private enum GoalField: Identifiable {
+        case startWeight
+        case targetWeight
+        case milestoneStep
+        case targetBodyFat
+        case heightCm
+
+        var id: Self { self }
+
+        func title(unit: WeightUnit) -> String {
+            switch self {
+            case .startWeight: "起始体重 (\(unit.symbol))"
+            case .targetWeight: "目标体重 (\(unit.symbol))"
+            case .milestoneStep: "阶段里程碑步长 (\(unit.symbol))"
+            case .targetBodyFat: "目标体脂率 (%)"
+            case .heightCm: "身高 (cm)"
+            }
+        }
+
+        var rowLabel: String {
+            switch self {
+            case .startWeight: "起始体重"
+            case .targetWeight: "目标体重"
+            case .milestoneStep: "阶段里程碑步长"
+            case .targetBodyFat: "目标体脂率"
+            case .heightCm: "身高（用于计算 BMI）"
+            }
+        }
+
+        var isOptional: Bool {
+            switch self {
+            case .targetBodyFat, .heightCm: true
+            case .startWeight, .targetWeight, .milestoneStep: false
+            }
+        }
+
+        var placeholder: String {
+            switch self {
+            case .startWeight, .targetWeight, .milestoneStep: "请输入数值"
+            case .targetBodyFat: "例如 18.0（留空可清除）"
+            case .heightCm: "例如 172（留空可清除）"
+            }
+        }
+    }
+
     @Environment(AppPreferences.self) private var preferences
     @Environment(\.modelContext) private var modelContext
 
@@ -10,13 +55,10 @@ struct SettingsView: View {
     let goal: StoredGoalPlan?
     let customTags: [StoredCustomTag]
 
-    @State private var startWeightText = ""
-    @State private var targetWeightText = ""
-    @State private var milestoneStepText = "2.0"
-    @State private var targetBodyFatText = ""
-    @State private var heightCmText = ""
     @State private var syncStatusMessage: String?
     @State private var showingNewTagSheet = false
+    @State private var editingGoalField: GoalField?
+    @State private var editingInputText = ""
 
     private var unit: WeightUnit { preferences.weightUnit }
     private var availableTags: [TagDefinition] { TagCatalog.allTags(customTags: customTags) }
@@ -27,10 +69,7 @@ struct SettingsView: View {
                 Section("单位与趋势算法") {
                     Picker("体重单位（kg / 斤）", selection: Binding(
                         get: { preferences.weightUnit },
-                        set: { newUnit in
-                            preferences.weightUnit = newUnit
-                            loadGoalInputs()
-                        }
+                        set: { preferences.weightUnit = $0 }
                     )) {
                         ForEach(WeightUnit.allCases) { item in
                             Text(item.localizedName).tag(item)
@@ -57,7 +96,7 @@ struct SettingsView: View {
 
                 Section("自定义标签管理") {
                     if customTags.isEmpty {
-                        Text("暂无自定义标签，可点击下方按钮添加并在趋势图按标签筛选对比。")
+                        Text("暂无自定义标签，可点击下方按钮添加并在趋势图与历史记录按标签筛选。")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
@@ -74,18 +113,16 @@ struct SettingsView: View {
                     }
                 }
 
-                Section("目标与里程碑") {
-                    numberRow("起始体重 (\(unit.symbol))", text: $startWeightText)
-                    numberRow("目标体重 (\(unit.symbol))", text: $targetWeightText)
-                    numberRow("阶段里程碑步长 (\(unit.symbol))", text: $milestoneStepText)
-                    numberRow("目标体脂率 (%)", text: $targetBodyFatText)
-                    numberRow("身高 (cm，用于计算 BMI)", text: $heightCmText)
-
-                    Button("保存目标设置") {
-                        saveGoal()
-                    }
-                    .buttonStyle(.glassProminent)
-                    .tint(.teal)
+                Section {
+                    goalRow(for: .startWeight)
+                    goalRow(for: .targetWeight)
+                    goalRow(for: .milestoneStep)
+                    goalRow(for: .targetBodyFat)
+                    goalRow(for: .heightCm)
+                } header: {
+                    Text("目标与里程碑")
+                } footer: {
+                    Text("点击任意一项即可弹窗输入数值，确认后自动保存。")
                 }
 
                 Section("Apple Health 与提醒") {
@@ -139,19 +176,157 @@ struct SettingsView: View {
             .sheet(isPresented: $showingNewTagSheet) {
                 CustomTagEditorSheet(existingTagTitles: Set(availableTags.map(\.title)))
             }
-            .onAppear(perform: loadGoalInputs)
+            .alert(
+                editingGoalField?.title(unit: unit) ?? "",
+                isPresented: Binding(
+                    get: { editingGoalField != nil },
+                    set: { isPresented in
+                        if !isPresented {
+                            editingGoalField = nil
+                        }
+                    }
+                )
+            ) {
+                TextField(editingGoalField?.placeholder ?? "请输入数值", text: $editingInputText)
+                    .keyboardType(.decimalPad)
+
+                Button("取消", role: .cancel) {
+                    editingGoalField = nil
+                }
+
+                if editingGoalField?.isOptional == true {
+                    Button("清除", role: .destructive) {
+                        if let field = editingGoalField {
+                            clearOptionalGoalField(field)
+                        }
+                        editingGoalField = nil
+                    }
+                }
+
+                Button("确定") {
+                    if let field = editingGoalField {
+                        applyGoalInput(for: field)
+                    }
+                    editingGoalField = nil
+                }
+            } message: {
+                if let field = editingGoalField {
+                    Text(field.isOptional ? "输入新数值后点击确定即可生效，也可选择清除。" : "输入数值后点击确定将自动保存并更新进度。")
+                }
+            }
         }
     }
 
-    private func numberRow(_ title: String, text: Binding<String>) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            TextField("未设置", text: text)
-                .keyboardType(.decimalPad)
-                .multilineTextAlignment(.trailing)
-                .frame(width: 110)
+    private func goalRow(for field: GoalField) -> some View {
+        Button {
+            editingInputText = initialEditorText(for: field)
+            editingGoalField = field
+        } label: {
+            HStack {
+                Text(field.rowLabel)
+                    .foregroundStyle(.primary)
+                Spacer()
+                Text(displayValue(for: field))
+                    .foregroundStyle(.secondary)
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
         }
+    }
+
+    private func displayValue(for field: GoalField) -> String {
+        switch field {
+        case .startWeight:
+            if let goal { return unit.format(goal.startWeightKg) }
+            return "未设置"
+        case .targetWeight:
+            if let goal { return unit.format(goal.targetWeightKg) }
+            return "未设置"
+        case .milestoneStep:
+            return unit.format(goal?.milestoneStepKg ?? 2.0)
+        case .targetBodyFat:
+            if let fat = goal?.targetBodyFatPercent {
+                return String(format: "%.1f%%", fat)
+            }
+            return "未设置"
+        case .heightCm:
+            if let height = goal?.heightCm {
+                return String(format: "%.0f cm", height)
+            }
+            return "未设置"
+        }
+    }
+
+    private func initialEditorText(for field: GoalField) -> String {
+        let fallbackWeightKg = entries.last?.weightKg ?? 68.0
+        switch field {
+        case .startWeight:
+            return unit.format(goal?.startWeightKg ?? fallbackWeightKg, includeUnit: false)
+        case .targetWeight:
+            return unit.format(goal?.targetWeightKg ?? max(40.0, fallbackWeightKg - 4.0), includeUnit: false)
+        case .milestoneStep:
+            return unit.format(goal?.milestoneStepKg ?? 2.0, includeUnit: false)
+        case .targetBodyFat:
+            return goal?.targetBodyFatPercent.map { String(format: "%.1f", $0) } ?? ""
+        case .heightCm:
+            return goal?.heightCm.map { String(format: "%.0f", $0) } ?? ""
+        }
+    }
+
+    private func ensureGoalPlan() -> StoredGoalPlan {
+        if let goal {
+            return goal
+        }
+        let defaultStart = entries.last?.weightKg ?? 68.0
+        let created = StoredGoalPlan(
+            startWeightKg: defaultStart,
+            targetWeightKg: max(40.0, defaultStart - 4.0),
+            milestoneStepKg: 2.0
+        )
+        modelContext.insert(created)
+        return created
+    }
+
+    private func applyGoalInput(for field: GoalField) {
+        let normalized = editingInputText
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: ",", with: ".")
+
+        if normalized.isEmpty && field.isOptional {
+            clearOptionalGoalField(field)
+            return
+        }
+
+        guard let numeric = Double(normalized), numeric > 0 else { return }
+        let targetGoal = ensureGoalPlan()
+
+        switch field {
+        case .startWeight:
+            targetGoal.startWeightKg = unit.toKilograms(numeric)
+        case .targetWeight:
+            targetGoal.targetWeightKg = unit.toKilograms(numeric)
+        case .milestoneStep:
+            targetGoal.milestoneStepKg = max(0.5, unit.toKilograms(numeric))
+        case .targetBodyFat:
+            targetGoal.targetBodyFatPercent = min(max(numeric, 3.0), 70.0)
+        case .heightCm:
+            targetGoal.heightCm = min(max(numeric, 80.0), 250.0)
+        }
+        try? modelContext.save()
+    }
+
+    private func clearOptionalGoalField(_ field: GoalField) {
+        guard let goal else { return }
+        switch field {
+        case .targetBodyFat:
+            goal.targetBodyFatPercent = nil
+        case .heightCm:
+            goal.heightCm = nil
+        case .startWeight, .targetWeight, .milestoneStep:
+            return
+        }
+        try? modelContext.save()
     }
 
     private func deleteCustomTags(at offsets: IndexSet) {
@@ -159,54 +334,6 @@ struct SettingsView: View {
             modelContext.delete(customTags[index])
         }
         try? modelContext.save()
-    }
-
-    private func loadGoalInputs() {
-        if let goal {
-            startWeightText = unit.format(goal.startWeightKg, includeUnit: false)
-            targetWeightText = unit.format(goal.targetWeightKg, includeUnit: false)
-            milestoneStepText = unit.format(goal.milestoneStepKg, includeUnit: false)
-            targetBodyFatText = goal.targetBodyFatPercent.map { String(format: "%.1f", $0) } ?? ""
-            heightCmText = goal.heightCm.map { String(format: "%.0f", $0) } ?? ""
-        } else {
-            let latestKg = entries.last?.weightKg ?? 68.0
-            startWeightText = unit.format(latestKg, includeUnit: false)
-            targetWeightText = unit.format(max(40.0, latestKg - 4.0), includeUnit: false)
-            milestoneStepText = unit.format(2.0, includeUnit: false)
-        }
-    }
-
-    private func saveGoal() {
-        guard
-            let startDisplay = Double(startWeightText.replacingOccurrences(of: ",", with: ".")),
-            let targetDisplay = Double(targetWeightText.replacingOccurrences(of: ",", with: "."))
-        else { return }
-
-        let stepDisplay = Double(milestoneStepText.replacingOccurrences(of: ",", with: ".")) ?? unit.fromKilograms(2.0)
-        let startKg = unit.toKilograms(startDisplay)
-        let targetKg = unit.toKilograms(targetDisplay)
-        let stepKg = max(0.5, unit.toKilograms(stepDisplay))
-        let targetFat = Double(targetBodyFatText.replacingOccurrences(of: ",", with: "."))
-        let heightCm = Double(heightCmText.replacingOccurrences(of: ",", with: "."))
-
-        if let goal {
-            goal.startWeightKg = startKg
-            goal.targetWeightKg = targetKg
-            goal.milestoneStepKg = stepKg
-            goal.targetBodyFatPercent = targetFat
-            goal.heightCm = heightCm
-        } else {
-            let created = StoredGoalPlan(
-                startWeightKg: startKg,
-                targetWeightKg: targetKg,
-                milestoneStepKg: stepKg,
-                targetBodyFatPercent: targetFat,
-                heightCm: heightCm
-            )
-            modelContext.insert(created)
-        }
-        try? modelContext.save()
-        syncStatusMessage = "目标设置已保存"
     }
 
     private func authorizeHealthKit() async {

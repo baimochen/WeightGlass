@@ -55,6 +55,7 @@ struct RootTabView: View {
             Tab("记录", systemImage: "list.bullet.clipboard", value: .history) {
                 HistoryView(
                     storedEntries: storedEntries.sorted { $0.recordedAt > $1.recordedAt },
+                    customTags: customTags,
                     onSelectEntry: { entry in
                         editingEntry = entry
                     },

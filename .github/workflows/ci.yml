@@ -11,32 +11,22 @@ permissions:
   contents: write
 
 jobs:
-  weightcore-tests:
-    name: WeightCore Swift Tests
+  build-test-and-release:
+    name: WeightCore Tests, iOS 26 Build & IPA
     runs-on: macos-26
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Swift Version
-        run: swift --version
+      - name: Verify Swift & Xcode 26
+        run: |
+          swift --version
+          xcodebuild -version
+          xcrun simctl list devices available
 
       - name: Run WeightCore Tests
         working-directory: Packages/WeightCore
         run: swift test
-
-  ios-build-and-ipa:
-    name: iOS 26 Build & Unsigned IPA
-    needs: weightcore-tests
-    runs-on: macos-26
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Verify Xcode 26
-        run: |
-          xcodebuild -version
-          xcrun simctl list devices available
 
       - name: Install XcodeGen
         run: brew install xcodegen

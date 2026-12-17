@@ -3,58 +3,235 @@ import SwiftUI
 import WeightCore
 
 struct HistoryView: View {
+    private enum MetricFilter: String, CaseIterable, Identifiable {
+        case all
+        case withBodyFat
+        case withMeasurements
+        case withNote
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .all: "全部记录"
+            case .withBodyFat: "仅含体脂率"
+            case .withMeasurements: "仅含身体围度"
+            case .withNote: "仅含备注"
+            }
+        }
+    }
+
     @Environment(AppPreferences.self) private var preferences
     @Environment(\.modelContext) private var modelContext
 
     let storedEntries: [StoredBodyEntry]
+    let customTags: [StoredCustomTag]
     let onSelectEntry: (StoredBodyEntry) -> Void
     let onQuickLog: () -> Void
 
     @State private var searchText = ""
+    @State private var selectedTagFilter: String?
+    @State private var selectedRange: TimeRangeFilter = .allTime
+    @State private var metricFilter: MetricFilter = .all
+
+    private var availableTags: [TagDefinition] {
+        TagCatalog.allTags(customTags: customTags)
+    }
+
+    private var hasActiveFilter: Bool {
+        selectedTagFilter != nil || selectedRange != .allTime || metricFilter != .all || !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     private var filteredEntries: [StoredBodyEntry] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return storedEntries }
+        let cutoff = selectedRange.startDate(relativeTo: Date())
+
         return storedEntries.filter { entry in
-            let tagsText = entry.toDomain().tagNames.joined(separator: " ")
-            return entry.note.localizedCaseInsensitiveContains(query) ||
-                tagsText.localizedCaseInsensitiveContains(query)
+            let domain = entry.toDomain()
+
+            if let cutoff, domain.recordedAt < cutoff {
+                return false
+            }
+
+            if let selectedTagFilter, !domain.tagNames.contains(selectedTagFilter) {
+                return false
+            }
+
+            switch metricFilter {
+            case .all:
+                break
+            case .withBodyFat:
+                if domain.bodyFatPercent == nil { return false }
+            case .withMeasurements:
+                if domain.measurements == nil || domain.measurements?.isEmpty == true { return false }
+            case .withNote:
+                if domain.note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return false }
+            }
+
+            if !query.isEmpty {
+                let tagsText = domain.tagNames.joined(separator: " ")
+                let matchesQuery = domain.note.localizedCaseInsensitiveContains(query) ||
+                    tagsText.localizedCaseInsensitiveContains(query)
+                if !matchesQuery { return false }
+            }
+
+            return true
         }
+    }
+
+    private var groupedSections: [(monthKey: String, entries: [StoredBodyEntry])] {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_Hans")
+        formatter.dateFormat = "yyyy年M月"
+
+        var buckets: [(key: String, entries: [StoredBodyEntry])] = []
+        for entry in filteredEntries {
+            let key = formatter.string(from: entry.recordedAt)
+            if let lastIndex = buckets.indices.last, buckets[lastIndex].key == key {
+                buckets[lastIndex].entries.append(entry)
+            } else {
+                buckets.append((key: key, entries: [entry]))
+            }
+        }
+        return buckets
     }
 
     var body: some View {
         NavigationStack {
-            Group {
-                if filteredEntries.isEmpty {
-                    ContentUnavailableView(
-                        storedEntries.isEmpty ? "暂无记录" : "未找到匹配记录",
-                        systemImage: "scalemass",
-                        description: Text(storedEntries.isEmpty ? "点击右上角 + 记下第一笔体重。" : "尝试更换备注或标签关键词。")
-                    )
-                } else {
-                    List {
-                        ForEach(filteredEntries) { entry in
-                            Button {
-                                onSelectEntry(entry)
-                            } label: {
-                                entryRow(entry)
+            VStack(spacing: 0) {
+                if !storedEntries.isEmpty {
+                    tagFilterBar
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                }
+
+                Group {
+                    if filteredEntries.isEmpty {
+                        ContentUnavailableView {
+                            Label(storedEntries.isEmpty ? "暂无记录" : "未找到匹配记录", systemImage: "scalemass")
+                        } description: {
+                            Text(storedEntries.isEmpty ? "点击右上角 + 记下第一笔体重。" : "尝试更换关键词或清除当前筛选条件。")
+                        } actions: {
+                            if hasActiveFilter {
+                                Button("重置筛选") {
+                                    resetFilters()
+                                }
+                                .buttonStyle(.glass)
                             }
-                            .buttonStyle(.plain)
                         }
-                        .onDelete(perform: deleteEntries)
+                    } else {
+                        List {
+                            ForEach(groupedSections, id: \.monthKey) { section in
+                                Section {
+                                    ForEach(section.entries) { entry in
+                                        Button {
+                                            onSelectEntry(entry)
+                                        } label: {
+                                            entryRow(entry)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                    .onDelete { offsets in
+                                        deleteEntries(in: section.entries, at: offsets)
+                                    }
+                                } header: {
+                                    HStack {
+                                        Text(section.monthKey)
+                                        Spacer()
+                                        Text("\(section.entries.count) 条")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                            }
+                        }
+                        .listStyle(.insetGrouped)
                     }
-                    .listStyle(.insetGrouped)
                 }
             }
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("历史记录")
             .searchable(text: $searchText, prompt: "搜索备注或标签")
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("时间范围", selection: $selectedRange) {
+                            ForEach(TimeRangeFilter.allCases) { range in
+                                Text(range.localizedTitle).tag(range)
+                            }
+                        }
+
+                        Picker("记录维度", selection: $metricFilter) {
+                            ForEach(MetricFilter.allCases) { filter in
+                                Text(filter.title).tag(filter)
+                            }
+                        }
+
+                        if hasActiveFilter {
+                            Divider()
+                            Button("重置所有筛选", role: .destructive) {
+                                resetFilters()
+                            }
+                        }
+                    } label: {
+                        let isConditionFiltered = selectedRange != .allTime || metricFilter != .all
+                        Image(systemName: isConditionFiltered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    }
+                    .buttonStyle(.glass)
+                }
+
+                ToolbarSpacer(.flexible, placement: .topBarTrailing)
+
                 ToolbarItem(placement: .primaryAction) {
                     Button(action: onQuickLog) {
                         Image(systemName: "plus")
                     }
                     .buttonStyle(.glassProminent)
                     .tint(.teal)
+                }
+            }
+        }
+    }
+
+    private var tagFilterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                let isAllSelected = selectedTagFilter == nil
+                Button {
+                    withAnimation(.snappy) {
+                        selectedTagFilter = nil
+                    }
+                } label: {
+                    Text("全部标签")
+                        .font(.caption.weight(isAllSelected ? .semibold : .regular))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(
+                            isAllSelected ? Color.teal.opacity(0.2) : Color(.secondarySystemGroupedBackground),
+                            in: .capsule
+                        )
+                        .foregroundStyle(isAllSelected ? .teal : .primary)
+                }
+                .buttonStyle(.plain)
+
+                ForEach(availableTags) { tag in
+                    let isSelected = selectedTagFilter == tag.title
+                    Button {
+                        withAnimation(.snappy) {
+                            selectedTagFilter = isSelected ? nil : tag.title
+                        }
+                    } label: {
+                        Label(tag.title, systemImage: tag.systemImage)
+                            .font(.caption.weight(isSelected ? .semibold : .regular))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(
+                                isSelected ? Color.teal.opacity(0.2) : Color(.secondarySystemGroupedBackground),
+                                in: .capsule
+                            )
+                            .foregroundStyle(isSelected ? .teal : .primary)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
@@ -116,10 +293,17 @@ struct HistoryView: View {
         .padding(.vertical, 4)
     }
 
-    private func deleteEntries(at offsets: IndexSet) {
+    private func deleteEntries(in sectionEntries: [StoredBodyEntry], at offsets: IndexSet) {
         for index in offsets {
-            modelContext.delete(filteredEntries[index])
+            modelContext.delete(sectionEntries[index])
         }
         try? modelContext.save()
+    }
+
+    private func resetFilters() {
+        searchText = ""
+        selectedTagFilter = nil
+        selectedRange = .allTime
+        metricFilter = .all
     }
 }
