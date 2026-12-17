@@ -84,13 +84,13 @@ struct HistoryView: View {
         formatter.locale = Locale(identifier: "zh_Hans")
         formatter.dateFormat = "yyyy年M月"
 
-        var buckets: [(key: String, entries: [StoredBodyEntry])] = []
+        var buckets: [(monthKey: String, entries: [StoredBodyEntry])] = []
         for entry in filteredEntries {
             let key = formatter.string(from: entry.recordedAt)
-            if let lastIndex = buckets.indices.last, buckets[lastIndex].key == key {
+            if let lastIndex = buckets.indices.last, buckets[lastIndex].monthKey == key {
                 buckets[lastIndex].entries.append(entry)
             } else {
-                buckets.append((key: key, entries: [entry]))
+                buckets.append((monthKey: key, entries: [entry]))
             }
         }
         return buckets
