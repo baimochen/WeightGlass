@@ -56,13 +56,11 @@ struct CustomTagEditorSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
-                        .buttonStyle(.glass)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("添加") {
                         saveCustomTag()
                     }
-                    .buttonStyle(.glassProminent)
                     .tint(.teal)
                     .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }

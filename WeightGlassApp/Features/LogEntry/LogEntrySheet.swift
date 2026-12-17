@@ -140,13 +140,11 @@ struct LogEntrySheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("取消") { dismiss() }
-                        .buttonStyle(.glass)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
                         saveEntry()
                     }
-                    .buttonStyle(.glassProminent)
                     .tint(.teal)
                     .disabled(parsedWeightKg == nil)
                 }

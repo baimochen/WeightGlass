@@ -177,7 +177,6 @@ struct HistoryView: View {
                         let isConditionFiltered = selectedRange != .allTime || metricFilter != .all
                         Image(systemName: isConditionFiltered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                     }
-                    .buttonStyle(.glass)
                 }
 
                 ToolbarSpacer(.flexible, placement: .topBarTrailing)
@@ -186,7 +185,6 @@ struct HistoryView: View {
                     Button(action: onQuickLog) {
                         Image(systemName: "plus")
                     }
-                    .buttonStyle(.glassProminent)
                     .tint(.teal)
                 }
             }

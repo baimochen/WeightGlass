@@ -86,7 +86,6 @@ struct OverviewView: View {
                     Button(action: onQuickLog) {
                         Image(systemName: "plus")
                     }
-                    .buttonStyle(.glassProminent)
                     .tint(.teal)
                 }
             }
